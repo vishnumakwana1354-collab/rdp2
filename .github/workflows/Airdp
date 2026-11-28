@@ -1,0 +1,129 @@
+name: Windows RDP with Open-Weight AI
+
+on:
+  workflow_dispatch:
+    inputs:
+      ngrok_token:
+        type: string
+        description: 'તમારો Ngrok Authtoken દાખલ કરો'
+        required: false
+        default: ''
+      ai_model:
+        type: choice
+        description: 'કયું Open-Weight AI મોડેલ ઇન્સ્ટોલ કરવું છે?'
+        required: true
+        default: 'qwen2.5:3b'
+        options:
+          - 'qwen2.5:3b'
+          - 'llama3.2:3b'
+          - 'deepseek-r1:1.5b'
+
+jobs:
+  build-rdp-ai:
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: 🔽 Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 🔽 Download & Extract Ngrok
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip" -OutFile "ngrok.zip"
+          Expand-Archive -Path "ngrok.zip" -DestinationPath ".\ngrok" -Force
+
+      - name: 🔐 Configure Ngrok Authtoken
+        shell: pwsh
+        run: |
+          $token = '${{ github.event.inputs.ngrok_token }}'
+          if ([string]::IsNullOrWhiteSpace($token)) {
+            $token = $Env:NGROK_AUTH
+          }
+          if ([string]::IsNullOrWhiteSpace($token)) {
+            Write-Error "❌ Ngrok token મળ્યો નથી! Secrets માં 'NGROK_AUTH' સેટ કરો અથવા ઇનપુટમાં આપો."
+            exit 1
+          }
+          .\ngrok\ngrok.exe config add-authtoken $token
+        env:
+          NGROK_AUTH: ${{ secrets.NGROK_AUTH }}
+
+      - name: 🤖 Install Ollama & Open-Weight AI Model
+        shell: pwsh
+        run: |
+          Write-Host "⏳ Ollama ડાઉનલોડ અને ઇન્સ્ટોલ થઈ રહ્યું છે..."
+          Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile "OllamaSetup.exe"
+          Start-Process -FilePath ".\OllamaSetup.exe" -ArgumentList "/VERYSILENT" -Wait
+          
+          # Ollama સર્વિસ ચાલુ કરવી
+          $env:Path += ";$env:LOCALAPPDATA\Programs\Ollama"
+          Start-Process "ollama" -ArgumentList "serve" -WindowStyle Hidden
+          Start-Sleep -Seconds 5
+
+          # પસંદ કરેલું Open-Weight AI મોડેલ ડાઉનલોડ કરવું
+          $model = '${{ github.event.inputs.ai_model }}'
+          Write-Host "📥 Open-Weight AI મોડેલ ($model) ડાઉનલોડ થઈ રહ્યું છે..."
+          ollama pull $model
+
+          # ડેસ્કટોપ પર AI ચેટ માટે શોર્ટકટ સ્ક્રિપ્ટ બનાવવી
+          $desktopPath = "C:\Users\Public\Desktop\Start_AI_Chat.bat"
+          @"
+          @echo off
+          title Open-Weight AI ($model)
+          echo AI મોડેલ લોડ થઈ રહ્યું છે, કૃપા કરીને રાહ જુઓ...
+          ollama run $model
+          pause
+          "@ | Out-File -FilePath $desktopPath -Encoding ASCII
+          Write-Host "✅ AI સેટઅપ પૂર્ણ થઈ ગયું છે!"
+
+      - name: 🔧 Enable RDP & Configure User
+        shell: pwsh
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          
+          $password = if ($Env:RDP_PASS) { $Env:RDP_PASS } else { "Admin@2026#AI" }
+          net user administrator $password /active:yes
+          net localgroup administrators administrator /add
+        env:
+          RDP_PASS: ${{ secrets.RDP_PASSWORD }}
+
+      - name: 🚀 Start Ngrok Tunnel & Keep Alive
+        shell: pwsh
+        run: |
+          $ngrok = Join-Path $PWD "ngrok\ngrok.exe"
+          $proc = Start-Process -FilePath $ngrok -ArgumentList @("tcp", "3389") -WindowStyle Hidden -PassThru
+
+          $url = $null
+          for ($i = 1; $i -le 15; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+              $tunnels = Invoke-RestMethod -Uri 'http://127.0.0.1:4040/api/tunnels' -ErrorAction Stop
+              if ($tunnels.tunnels.Count -gt 0) {
+                $url = $tunnels.tunnels[0].public_url
+                break
+              }
+            } catch {
+              Write-Host "⏳ Ngrok ટનલ શરૂ થવાની રાહ જોવાઈ રહી છે... ($i/15)"
+            }
+          }
+
+          if (-not $url) {
+            Write-Error "❌ Ngrok ટનલ બની શકી નથી."
+            exit 1
+          }
+
+          Write-Host "===================================================="
+          Write-Host "✅ RDP અને Open-Weight AI બંને તૈયાર છે!"
+          Write-Host "🌐 Server Address : $($url -replace 'tcp://', '')"
+          Write-Host "👤 Username       : administrator"
+          Write-Host "🔑 Password       : (સેટ કરેલો પાસવર્ડ અથવા Admin@2026#AI)"
+          Write-Host "🤖 AI મોડેલ      : ${{ github.event.inputs.ai_model }}"
+          Write-Host "💡 સૂચના: RDP માં લોગિન થયા પછી ડેસ્કટોપ પર 'Start_AI_Chat.bat' પર ડબલ-ક્લિક કરો."
+          Write-Host "===================================================="
+
+          while (-not $proc.HasExited) {
+            Start-Sleep -Seconds 300
+            Write-Host "🟢 RDP + AI સેશન ચાલુ છે... ($(Get-Date -Format 'HH:mm:ss'))"
+          }

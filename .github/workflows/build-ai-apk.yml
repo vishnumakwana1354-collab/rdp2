@@ -22,21 +22,22 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: 🤖 Setup Android SDK
+      - name: 🤖 Setup Android SDK & NDK
         uses: android-actions/setup-android@v3
+        with:
+          ndk-version: '25.2.9519653'
+          cmake-version: '3.22.1'
 
-      - name: 📥 Clone llama.cpp Android Source
+      - name: 📥 Clone llama.cpp Repository
         run: |
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
-          cd llama.cpp/examples/android
-          # અહીં Android માટે જરૂરી ગ્રેડલ પ્રોજેક્ટ સેટઅપ થાય છે
 
-      - name: ⚙️ Build APK using Gradle
+      - name: ⚙️ Build Android APK with Gradle
         run: |
           cd llama.cpp/examples/android
-          # Gradle ની મદદથી APK ફાઇલ કમ્પાઇલ કરવી
           chmod +x gradlew
-          ./gradlew assembleDebug
+          # Gradle બિલ્ડ રન કરવું
+          ./gradlew assembleDebug --no-daemon
 
       - name: 📦 Upload APK Artifact
         uses: actions/upload-artifact@v4

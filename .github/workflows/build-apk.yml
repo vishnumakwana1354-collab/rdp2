@@ -17,34 +17,29 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK, NDK and Build Tools
+      - name: Setup Android SDK and Environment
         run: |
-          export ANDROID_HOME=$HOME/android-sdk
-          mkdir -p $ANDROID_HOME
+          # GitHub ના ડિફોલ્ટ SDK પાથને જ મુખ્ય પાથ તરીકે સેટ કરવો
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
           
-          # Android Command Line Tools ઓટોમેટિક ડાઉનલોડ અને ઇન્સ્ટોલ
-          wget https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline-tools.zip
-          mkdir -p $ANDROID_HOME/cmdline-tools
-          unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
-          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
-          
-          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
-          
-          # લાઇસન્સ સ્વીકારવા અને પેકેજ ઇન્સ્ટોલ કરવા
+          # લાયસન્સ સ્વીકારવા અને જરૂરી ટૂલ્સ ઇન્સ્ટોલ કરવા
           yes | sdkmanager --licenses || true
           sdkmanager --update
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
       - name: Auto-locate Gradew and Build APK
         run: |
-          export ANDROID_HOME=$HOME/android-sdk
-          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+          export ANDROID_HOME=$ANDROID_SDK_ROOT
+          export ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT
           export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125
           
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
           cd llama.cpp
           
-          # gradlew ફાઇલ ક્યાં છે તે શોધીને ત્યાં જવું
+          # gradlew ફાઇલ શોધીને ત્યાં જવું અને લોકલ.પ્રોપર્ટીઝ બનાવવી
           GRADLEW_PATH=$(find . -name "gradlew" -type f -maxdepth 4 | head -n 1)
           if [ -z "$GRADLEW_PATH" ]; then
             echo "❌ gradlew ફાઇલ મળી નથી!"
@@ -52,8 +47,10 @@ jobs:
           fi
           
           DIR_PATH=$(dirname "$GRADLEW_PATH")
-          echo "📂 Found gradlew in: $DIR_PATH"
           cd "$DIR_PATH"
+          
+          # SDK પાથ ઓટોમેટિક સેટ કરતી local.properties ફાઇલ બનાવવી
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
           
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon

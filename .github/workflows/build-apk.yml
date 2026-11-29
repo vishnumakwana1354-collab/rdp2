@@ -11,13 +11,13 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Install Java 17 and Build Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y openjdk-17-jdk wget unzip curl
-          java -version
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
 
-      - name: Setup Android SDK Command Line Tools
+      - name: Setup Android SDK and NDK
         run: |
           export ANDROID_HOME=$HOME/android-sdk
           mkdir -p $ANDROID_HOME/cmdline-tools
@@ -27,28 +27,18 @@ jobs:
           
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
 
-      - name: Clone Repository and Build APK
+      - name: Clone and Build APK
         run: |
           export ANDROID_HOME=$HOME/android-sdk
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+          export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125
           
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
           
-          # યોગ્ય ફોલ્ડર શોધીને gradlew એક્ઝિક્યુટ કરવું
-          cd llama.cpp
-          if [ -f "examples/android/gradlew" ]; then
-            cd examples/android
-          elif [ -f "ggml/src/android/gradlew" ]; then
-            cd ggml/src/android
-          else
-            find . -name "gradlew" -maxdepth 3 -execdir pwd \; | head -n 1 > ../path.txt
-            if [ -s ../path.txt ]; then
-              cd $(cat ../path.txt)
-            fi
-          fi
-          
+          # એન્ડ્રોઇડ ફોલ્ડરમાં જઈને બિલ્ડ કરવું
+          cd llama.cpp/examples/android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
@@ -56,7 +46,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: |
-            llama.cpp/examples/android/app/build/outputs/apk/debug/app-debug.apk
-            llama.cpp/**/app/build/outputs/apk/debug/app-debug.apk
-        continue-on-error: true
+          path: llama.cpp/examples/android/app/build/outputs/apk/debug/app-debug.apk

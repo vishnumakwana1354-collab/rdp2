@@ -41,40 +41,12 @@ jobs:
             $token = $Env:NGROK_AUTH
           }
           if ([string]::IsNullOrWhiteSpace($token)) {
-            Write-Error "❌ Ngrok token મળ્યો નથી! Secrets માં 'NGROK_AUTH' સેટ કરો અથવા ઇનપુટમાં આપો."
+            Write-Error "❌ Ngrok token મળ્યો નથી!"
             exit 1
           }
           .\ngrok\ngrok.exe config add-authtoken $token
         env:
           NGROK_AUTH: ${{ secrets.NGROK_AUTH }}
-
-      - name: 🤖 Install Ollama & Open-Weight AI Model
-        shell: pwsh
-        run: |
-          Write-Host "⏳ Ollama ડાઉનલોડ અને ઇન્સ્ટોલ થઈ રહ્યું છે..."
-          Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile "OllamaSetup.exe"
-          Start-Process -FilePath ".\OllamaSetup.exe" -ArgumentList "/VERYSILENT" -Wait
-          
-          # Ollama સર્વિસ ચાલુ કરવી
-          $env:Path += ";$env:LOCALAPPDATA\Programs\Ollama"
-          Start-Process "ollama" -ArgumentList "serve" -WindowStyle Hidden
-          Start-Sleep -Seconds 5
-
-          # પસંદ કરેલું Open-Weight AI મોડેલ ડાઉનલોડ કરવું
-          $model = '${{ github.event.inputs.ai_model }}'
-          Write-Host "📥 Open-Weight AI મોડેલ ($model) ડાઉનલોડ થઈ રહ્યું છે..."
-          ollama pull $model
-
-          # ડેસ્કટોપ પર AI ચેટ માટે શોર્ટકટ સ્ક્રિપ્ટ બનાવવી
-          $desktopPath = "C:\Users\Public\Desktop\Start_AI_Chat.bat"
-          @"
-          @echo off
-          title Open-Weight AI ($model)
-          echo AI મોડેલ લોડ થઈ રહ્યું છે, કૃપા કરીને રાહ જુઓ...
-          ollama run $model
-          pause
-          "@ | Out-File -FilePath $desktopPath -Encoding ASCII
-          Write-Host "✅ AI સેટઅપ પૂર્ણ થઈ ગયું છે!"
 
       - name: 🔧 Enable RDP & Configure User
         shell: pwsh
@@ -88,6 +60,32 @@ jobs:
           net localgroup administrators administrator /add
         env:
           RDP_PASS: ${{ secrets.RDP_PASSWORD }}
+
+      - name: 🤖 Setup Portable Ollama & AI Script
+        shell: pwsh
+        run: |
+          Write-Host "⏳ Ollama ZIP ડાઉનલોડ થઈ રહી છે..."
+          New-Item -ItemType Directory -Path "C:\Ollama" -Force | Out-Null
+          curl.exe -L "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip" -o "C:\Ollama\ollama.zip"
+          Expand-Archive -Path "C:\Ollama\ollama.zip" -DestinationPath "C:\Ollama" -Force
+          Remove-Item "C:\Ollama\ollama.zip" -Force
+
+          # System PATH માં Ollama ઉમેરવું
+          [Environment]::SetEnvironmentVariable("Path", $env:Path + ";C:\Ollama", "Machine")
+
+          # ડેસ્કટોપ પર 1-ક્લિક AI સ્ટાર્ટ ફાઇલ બનાવવી
+          $model = '${{ github.event.inputs.ai_model }}'
+          $desktopPath = "C:\Users\Public\Desktop\Start_AI_Chat.bat"
+          @"
+          @echo off
+          title Open-Weight AI ($model)
+          start /B C:\Ollama\ollama.exe serve
+          timeout /t 3 /nobreak >nul
+          echo AI મોડેલ ($model) લોડ થઈ રહ્યું છે...
+          C:\Ollama\ollama.exe run $model
+          pause
+          "@ | Out-File -FilePath $desktopPath -Encoding ASCII
+          Write-Host "✅ Ollama પોર્ટેબલ સેટઅપ પૂર્ણ!"
 
       - name: 🚀 Start Ngrok Tunnel & Keep Alive
         shell: pwsh
@@ -115,7 +113,7 @@ jobs:
           }
 
           Write-Host "===================================================="
-          Write-Host "✅ RDP અને Open-Weight AI બંને તૈયાર છે!"
+          Write-Host "✅ RDP તૈયાર છે! (માત્ર 2 મિનિટમાં)"
           Write-Host "🌐 Server Address : $($url -replace 'tcp://', '')"
           Write-Host "👤 Username       : administrator"
           Write-Host "🔑 Password       : (સેટ કરેલો પાસવર્ડ અથવા Admin@2026#AI)"

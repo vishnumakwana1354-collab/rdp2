@@ -25,7 +25,6 @@ jobs:
           unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
           mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
           
-          # Accept licenses and install platform tools
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           yes | sdkmanager --licenses || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
@@ -36,12 +35,30 @@ jobs:
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
-          cd llama.cpp/examples/android
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          
+          # યોગ્ય ફોલ્ડર શોધીને Gradle બિલ્ડ રન કરવું
+          if [ -d "llama.cpp/examples/android" ]; then
+            cd llama.cpp/examples/android
+          elif [ -d "llama.cpp/ggml/src/android" ]; then
+            cd llama.cpp
+          else
+            cd llama.cpp
+          fi
+          
+          chmod +x gradlew || echo "No gradlew in root"
+          if [ -f "gradlew" ]; then
+            ./gradlew assembleDebug --no-daemon
+          else
+            cd examples/android
+            chmod +x gradlew
+            ./gradlew assembleDebug --no-daemon
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: llama.cpp/examples/android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            llama.cpp/examples/android/app/build/outputs/apk/debug/app-debug.apk
+            llama.cpp/app/build/outputs/apk/debug/app-debug.apk
+        continue-on-error: true

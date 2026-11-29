@@ -17,27 +17,26 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Manual Setup Android SDK and NDK
+      - name: Manual Setup Android SDK, NDK and CMake
         run: |
           export ANDROID_HOME=$HOME/android-sdk
           mkdir -p $ANDROID_HOME/cmdline-tools
           
-          # એન્ડ્રોઇડ કમાન્ડ લાઇન ટૂલ્સ સીધા ડાઉનલોડ કરવા
           wget https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline-tools.zip
           unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
           mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
           
-          # PATH સેટ કરવું
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
           
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           
-          # લાઇસન્સ સ્વીકારવા અને પેકેજ ઇન્સ્ટોલ કરવા
           yes | sdkmanager --licenses || true
           sdkmanager --update
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+          
+          # CMake અને જરૂરી પેકેજો ઓટોમેટિક ઇન્સ્ટોલ કરવા
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.31.6"
 
       - name: Auto-locate Gradew and Build APK
         run: |
@@ -48,7 +47,6 @@ jobs:
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
           cd llama.cpp
           
-          # gradlew ફાઇલ શોધીને ત્યાં જવું અને local.properties બનાવવી
           GRADLEW_PATH=$(find . -name "gradlew" -type f -maxdepth 4 | head -n 1)
           if [ -z "$GRADLEW_PATH" ]; then
             echo "❌ gradlew ફાઇલ મળી નથી!"
@@ -58,7 +56,6 @@ jobs:
           DIR_PATH=$(dirname "$GRADLEW_PATH")
           cd "$DIR_PATH"
           
-          # SDK પાથ ઓટોમેટિક સેટ કરતી local.properties ફાઇલ બનાવવી
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           
           chmod +x gradlew

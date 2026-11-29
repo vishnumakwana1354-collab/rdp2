@@ -8,27 +8,26 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: 🔽 Checkout Code
+      - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: ☕ Setup Java 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: 🤖 Setup Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: 📥 Clone Source & Build APK
+      - name: Clone and Build APK
         run: |
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
           cd llama.cpp/examples/android
           chmod +x gradlew
-          # Gradle બિલ્ડ રન કરવા માટેનો સુરક્ષિત કમાન્ડ
           ./gradlew assembleDebug --no-daemon
 
-      - name: 📦 Upload APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-debug

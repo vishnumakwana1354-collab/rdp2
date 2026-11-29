@@ -2,11 +2,6 @@ name: Build Android AI APK
 
 on:
   workflow_dispatch:
-    inputs:
-      app_name:
-        description: 'તમારી એપનું નામ (App Name)'
-        required: true
-        default: 'MyLocalAI'
 
 jobs:
   build-apk:
@@ -16,7 +11,7 @@ jobs:
       - name: 🔽 Checkout Repository
         uses: actions/checkout@v4
 
-      - name: ☕ Setup Java Development Kit (JDK)
+      - name: ☕ Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -25,15 +20,13 @@ jobs:
       - name: 🤖 Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: 📥 Clone llama.cpp Repository
+      - name: 📥 Download Source & Build
         run: |
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
-
-      - name: ⚙️ Build Android APK with Gradle
-        run: |
           cd llama.cpp/examples/android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          # એરર વગર બિલ્ડ કરવા માટેનો કમાન્ડ
+          ./gradlew assembleDebug --no-daemon --info
 
       - name: 📦 Upload APK Artifact
         uses: actions/upload-artifact@v4

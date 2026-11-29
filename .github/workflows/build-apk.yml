@@ -22,35 +22,38 @@ jobs:
           export ANDROID_HOME=$HOME/android-sdk
           mkdir -p $ANDROID_HOME
           
-          # Android Command Line Tools ડાઉનલોડ અને સેટઅપ
+          # Android Command Line Tools ઓટોમેટિક ડાઉનલોડ અને ઇન્સ્ટોલ
           wget https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline-tools.zip
           mkdir -p $ANDROID_HOME/cmdline-tools
           unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
           mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
           
-          # PATH સેટ કરવું
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           
-          # ലൈസન્સ સ્વીકારવા અને પેકેજ ઇન્સ્ટોલ કરવા
+          # લાઇસન્સ સ્વીકારવા અને પેકેજ ઇન્સ્ટોલ કરવા
           yes | sdkmanager --licenses || true
           sdkmanager --update
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
 
-      - name: Clone and Build APK
+      - name: Auto-locate Gradew and Build APK
         run: |
           export ANDROID_HOME=$HOME/android-sdk
           export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
           export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125
           
           git clone --depth 1 https://github.com/ggerganov/llama.cpp.git
-          
-          # યોગ્ય ફોલ્ડર શોધીને બિલ્ડ કરવું
           cd llama.cpp
-          if [ -d "examples/android" ]; then
-            cd examples/android
-          elif [ -d "ggml/src/android" ]; then
-            cd ggml/src/android
+          
+          # gradlew ફાઇલ ક્યાં છે તે શોધીને ત્યાં જવું
+          GRADLEW_PATH=$(find . -name "gradlew" -type f -maxdepth 4 | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "❌ gradlew ફાઇલ મળી નથી!"
+            exit 1
           fi
+          
+          DIR_PATH=$(dirname "$GRADLEW_PATH")
+          echo "📂 Found gradlew in: $DIR_PATH"
+          cd "$DIR_PATH"
           
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
@@ -60,6 +63,5 @@ jobs:
         with:
           name: app-debug
           path: |
-            llama.cpp/examples/android/app/build/outputs/apk/debug/app-debug.apk
-            llama.cpp/**/app/build/outputs/apk/debug/app-debug.apk
+            **/build/outputs/apk/debug/app-debug.apk
         continue-on-error: true

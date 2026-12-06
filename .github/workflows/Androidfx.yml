@@ -34,16 +34,14 @@ jobs:
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Generate Advanced jgvfxmarket Android Project
+      - name: Generate Error-Free jgvfxmarket Android Project
         run: |
+          # 1. સાચી ડિરેક્ટરી સ્ટ્રક્ચર બનાવવી
           mkdir -p jgvfxmarketApp/app/src/main/java/com/jgv/fxmarket
           mkdir -p jgvfxmarketApp/app/src/main/res/values
           cd jgvfxmarketApp
 
-          # 1. Gradle Wrapper Setup
-          gradle wrapper --gradle-version 8.5
-
-          # 2. settings.gradle
+          # 2. settings.gradle પેહેલા જ બનાવવું
           cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
@@ -140,7 +138,7 @@ jobs:
           </manifest>
           EOF
 
-          # 7. MainActivity.java (jgvfxmarket, Vishnu Makwana, Ad-Blocker, SwipeRefresh & Policy)
+          # 7. MainActivity.java
           cat << 'EOF' > app/src/main/java/com/jgv/fxmarket/MainActivity.java
           package com.jgv.fxmarket;
 
@@ -287,7 +285,10 @@ jobs:
           }
           EOF
 
-      - name: Build Advanced APK
+          # 8. હવે ગ્રેડલ રેપર જનરેટ કરવું (જેથી એરર ન આવે)
+          gradle wrapper --gradle-version 8.5
+
+      - name: Build APK Successfully
         run: |
           export ANDROID_HOME=$HOME/android-sdk
           cd jgvfxmarketApp

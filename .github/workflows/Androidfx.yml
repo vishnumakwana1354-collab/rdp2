@@ -1,0 +1,70 @@
+name: Build Forex VIP Signals APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        run: |
+          export ANDROID_HOME=$HOME/android-sdk
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          
+          # એન્ડ્રોઇડ કમાન્ડ લાઇન ટૂલ્સ ઓટોમેટિક ડાઉનલોડ
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdline-tools.zip
+          unzip -q cmdline-tools.zip -d $ANDROID_HOME/cmdline-tools
+          mv $ANDROID_HOME/cmdline-tools/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+          
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+          
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+          
+          # લાયસન્સ સ્વીકારવા અને જરૂરી SDK ટૂલ્સ ઇન્સ્ટોલ કરવા
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Clone Forex-Buy-Sell-VIP-signals and Build APK
+        run: |
+          export ANDROID_HOME=$HOME/android-sdk
+          export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
+          
+          # ફક્ત Forex-Buy-Sell-VIP-signals રિપોઝીટરી ક્લોન કરવી
+          git clone --depth 1 https://github.com/panthitech/Forex-Buy-Sell-VIP-signals.git
+          cd Forex-Buy-Sell-VIP-signals
+          
+          # gradlew ફાઇલ શોધીને તે પાથ પર જવું
+          GRADLEW_PATH=$(find . -maxdepth 4 -name "gradlew" -type f | head -n 1)
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "❌ gradlew ફાઇલ મળી નથી!"
+            exit 1
+          fi
+          
+          DIR_PATH=$(dirname "$GRADLEW_PATH")
+          cd "$DIR_PATH"
+          
+          # local.properties ફાઇલ ઓટોમેટિક જનરેટ કરવી
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Forex-VIP-Signals-App
+          path: |
+            Forex-Buy-Sell-VIP-signals/**/build/outputs/apk/debug/*.apk

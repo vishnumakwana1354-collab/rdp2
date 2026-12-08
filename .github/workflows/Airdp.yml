@@ -86,7 +86,7 @@ jobs:
 
           $pass = '${{ inputs.rdp_password }}'
           if ([string]::IsNullOrWhiteSpace($pass)) {
-            $pass = 'JGV@AiAgent2026#'
+            $pass = 'Vishnu'
           }
           net user administrator $pass /active:yes
           net localgroup administrators administrator /add
@@ -222,7 +222,7 @@ jobs:
 
           Write-Host "======================================================"
           Write-Host "RDP Address : $rdpAddr"
-          Write-Host "Username    : administrator"
+          Write-Host "Username    : Admin"
           Write-Host "Password    : $rdpPass"
           Write-Host "Auto Dir    : ${{ env.AUTO_DIR }}"
           Write-Host "Telegram ID : ${{ env.TG_CHAT_ID }}"

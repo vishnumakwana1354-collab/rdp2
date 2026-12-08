@@ -165,38 +165,28 @@ jobs:
           $ErrorActionPreference = "Stop"
           $autoScript = Join-Path $PWD "ollama_automation.ps1"
 
-          $scriptContent = @'
-$ErrorActionPreference = "Continue"
-$logFile = Join-Path $PSScriptRoot "automation-status.log"
+          $lines = @(
+            '$ErrorActionPreference = "Continue"'
+            '$logFile = Join-Path $PSScriptRoot "automation-status.log"'
+            'while ($true) {'
+            '  $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"'
+            '  try {'
+            '    $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 5 -ErrorAction Stop'
+            '    $names = @($tags.models | ForEach-Object { $_.name }) -join ", "'
+            '    Add-Content -Path $logFile -Value "[$stamp] Ollama healthy. Models: $names"'
+            '  } catch {'
+            '    Add-Content -Path $logFile -Value "[$stamp] Ollama check failed; restarting..."'
+            '    $exe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"'
+            '    if (Test-Path $exe) {'
+            '      $env:OLLAMA_HOST = "127.0.0.1:11434"'
+            '      Start-Process -FilePath $exe -ArgumentList "serve" -WindowStyle Hidden'
+            '    }'
+            '  }'
+            '  Start-Sleep -Seconds 60'
+            '}'
+          )
 
-function Write-AutoLog([string]$Message) {
-  $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
-  Add-Content -Path $logFile -Value $line
-}
-
-Write-AutoLog "Automation system started (Models: dolphin-llama3:8b, qwen2.5-coder:7b)."
-
-while ($true) {
-  try {
-    $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 5 -ErrorAction Stop
-    $names = @($tags.models | ForEach-Object { $_.name })
-    Write-AutoLog "Ollama healthy. Loaded models: $($names -join ', ')"
-  } catch {
-    Write-AutoLog "Ollama health check failed; attempting restart..."
-    $ollamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
-    if (-not $ollamaExe) {
-      $ollamaExe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
-    }
-    if ($ollamaExe -and (Test-Path $ollamaExe)) {
-      $env:OLLAMA_HOST = "127.0.0.1:11434"
-      Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden
-    }
-  }
-  Start-Sleep -Seconds 60
-}
-'@
-
-          Set-Content -Path $autoScript -Value $scriptContent -Encoding UTF8
+          ($lines -join "`n") | Set-Content -Path $autoScript -Encoding UTF8
           Write-Host "✅ Created automation script: $autoScript"
 
       - name: 🚀 Start Ngrok, JARVIS & Automation

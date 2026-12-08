@@ -1,31 +1,66 @@
-name: Windows RDP with Open-Weight AI
+name: JGV AI Agent & Windows RDP
 
 on:
   workflow_dispatch:
     inputs:
       ngrok_token:
         type: string
-        description: 'તમારો Ngrok Authtoken દાખલ કરો'
+        description: 'Ngrok Authtoken (ખાલી રાખો તો default/secret વપરાશે)'
         required: false
-        default: ''
-      ai_model:
+        default: '3M2JQBBfJXXY9LHp24ZVMLyLaP7_o9VYez1gFLgstBQVqy5z'
+      primary_model:
         type: choice
-        description: 'કયું Open-Weight AI મોડેલ ઇન્સ્ટોલ કરવું છે?'
+        description: 'મુખ્ય AI મોડેલ પસંદ કરો'
         required: true
-        default: 'qwen2.5:3b'
+        default: 'dolphin-llama3:8b'
         options:
-          - 'qwen2.5:3b'
-          - 'llama3.2:3b'
-          - 'deepseek-r1:1.5b'
+          - 'dolphin-llama3:8b'
+          - 'qwen2.5-coder:7b'
+      pull_both_models:
+        type: boolean
+        description: 'બંને મોડેલ (dolphin-llama3:8b અને qwen2.5-coder:7b) ડાઉનલોડ કરવા છે?'
+        required: true
+        default: true
+      rdp_password:
+        type: string
+        description: 'Windows administrator RDP Password'
+        required: false
+        default: 'JGV@AiAgent2026#'
+
+env:
+  TG_BOT_TOKEN: '8225595203:AAGMnDqfiA6jRPaGSZadFOidk33ujPnu25k'
+  TG_CHAT_ID: '-1002508968072'
+  AUTO_DIR: 'C:\jgv-bot\auto'
 
 jobs:
-  build-rdp-ai:
+  jgv-rdp-agent:
     runs-on: windows-latest
     timeout-minutes: 360
 
     steps:
       - name: 🔽 Checkout Repository
         uses: actions/checkout@v4
+
+      - name: 📁 Setup Automation Directory (C:\jgv-bot\auto)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "${{ env.AUTO_DIR }}" -Force | Out-Null
+          if (Test-Path ".\auto") {
+            Copy-Item -Path ".\auto\*" -Destination "${{ env.AUTO_DIR }}" -Recurse -Force
+          }
+
+          @"
+          @echo off
+          cd /d C:\jgv-bot\auto
+          echo JGV Automation System running at %date% %time% >> C:\jgv-bot\auto\agent.log
+          if exist run_auto.bat (
+            call run_auto.bat
+          ) else if exist run_auto.ps1 (
+            powershell -ExecutionPolicy Bypass -File run_auto.ps1
+          ) else (
+            echo Ready: Place run_auto.bat, run_auto.ps1, or Python scripts in C:\jgv-bot\auto
+          )
+          "@ | Out-File -FilePath "${{ env.AUTO_DIR }}\start_auto.bat" -Encoding ASCII
 
       - name: 🔽 Download & Extract Ngrok
         shell: pwsh
@@ -36,58 +71,74 @@ jobs:
       - name: 🔐 Configure Ngrok Authtoken
         shell: pwsh
         run: |
-          $token = '${{ github.event.inputs.ngrok_token }}'
+          $token = '${{ inputs.ngrok_token }}'
           if ([string]::IsNullOrWhiteSpace($token)) {
-            $token = $Env:NGROK_AUTH
-          }
-          if ([string]::IsNullOrWhiteSpace($token)) {
-            Write-Error "❌ Ngrok token મળ્યો નથી!"
-            exit 1
+            $token = '3M2JQBBfJXXY9LHp24ZVMLyLaP7_o9VYez1gFLgstBQVqy5z'
           }
           .\ngrok\ngrok.exe config add-authtoken $token
-        env:
-          NGROK_AUTH: ${{ secrets.NGROK_AUTH }}
 
-      - name: 🔧 Enable RDP & Configure User
+      - name: 🔧 Enable RDP & Administrator Account
         shell: pwsh
         run: |
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
-          
-          $password = if ($Env:RDP_PASS) { $Env:RDP_PASS } else { "Admin@2026#AI" }
-          net user administrator $password /active:yes
-          net localgroup administrators administrator /add
-        env:
-          RDP_PASS: ${{ secrets.RDP_PASSWORD }}
 
-      - name: 🤖 Setup Portable Ollama & AI Script
+          $pass = '${{ inputs.rdp_password }}'
+          if ([string]::IsNullOrWhiteSpace($pass)) {
+            $pass = 'JGV@AiAgent2026#'
+          }
+          net user administrator $pass /active:yes
+          net localgroup administrators administrator /add
+
+      - name: 🤖 Install Portable Ollama & Pull AI Models
         shell: pwsh
         run: |
-          Write-Host "⏳ Ollama ZIP ડાઉનલોડ થઈ રહી છે..."
           New-Item -ItemType Directory -Path "C:\Ollama" -Force | Out-Null
           curl.exe -L "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip" -o "C:\Ollama\ollama.zip"
           Expand-Archive -Path "C:\Ollama\ollama.zip" -DestinationPath "C:\Ollama" -Force
           Remove-Item "C:\Ollama\ollama.zip" -Force
 
-          # System PATH માં Ollama ઉમેરવું
           [Environment]::SetEnvironmentVariable("Path", $env:Path + ";C:\Ollama", "Machine")
+          $env:Path = $env:Path + ";C:\Ollama"
 
-          # ડેસ્કટોપ પર 1-ક્લિક AI સ્ટાર્ટ ફાઇલ બનાવવી
-          $model = '${{ github.event.inputs.ai_model }}'
-          $desktopPath = "C:\Users\Public\Desktop\Start_AI_Chat.bat"
+          Start-Process -FilePath "C:\Ollama\ollama.exe" -ArgumentList "serve" -WindowStyle Hidden
+          Start-Sleep -Seconds 4
+
+          $primary = '${{ inputs.primary_model }}'
+          $pullBoth = '${{ inputs.pull_both_models }}' -eq 'true'
+
+          Write-Host "Pulling primary model: $primary"
+          & C:\Ollama\ollama.exe pull $primary
+
+          if ($pullBoth) {
+            foreach ($m in @('dolphin-llama3:8b', 'qwen2.5-coder:7b')) {
+              Write-Host "Pulling model: $m"
+              & C:\Ollama\ollama.exe pull $m
+            }
+          }
+
+          $desktopScript = "C:\Users\Public\Desktop\JGV_AI_Launcher.bat"
           @"
           @echo off
-          title Open-Weight AI ($model)
+          title JGV AI Assistant & Professor Coder
           start /B C:\Ollama\ollama.exe serve
           timeout /t 3 /nobreak >nul
-          echo AI મોડેલ ($model) લોડ થઈ રહ્યું છે...
-          C:\Ollama\ollama.exe run $model
-          pause
-          "@ | Out-File -FilePath $desktopPath -Encoding ASCII
-          Write-Host "✅ Ollama પોર્ટેબલ સેટઅપ પૂર્ણ!"
+          echo [1] JGV AI Assistant (dolphin-llama3:8b)
+          echo [2] Professor Coder (qwen2.5-coder:7b)
+          echo [3] Run Automation System (C:\jgv-bot\auto)
+          set /p choice=Select option (1/2/3) [default 1]: 
+          if "%choice%"=="2" (
+            C:\Ollama\ollama.exe run qwen2.5-coder:7b
+          ) else if "%choice%"=="3" (
+            call C:\jgv-bot\auto\start_auto.bat
+            pause
+          ) else (
+            C:\Ollama\ollama.exe run dolphin-llama3:8b
+          )
+          "@ | Out-File -FilePath $desktopScript -Encoding ASCII
 
-      - name: 🚀 Start Ngrok Tunnel & Keep Alive
+      - name: 📲 Start Ngrok Tunnel, Notify Telegram & Run Telegram Auto Agent
         shell: pwsh
         run: |
           $ngrok = Join-Path $PWD "ngrok\ngrok.exe"
@@ -103,25 +154,81 @@ jobs:
                 break
               }
             } catch {
-              Write-Host "⏳ Ngrok ટનલ શરૂ થવાની રાહ જોવાઈ રહી છે... ($i/15)"
+              Write-Host "Waiting for Ngrok tunnel... ($i/15)"
             }
           }
 
           if (-not $url) {
-            Write-Error "❌ Ngrok ટનલ બની શકી નથી."
+            Write-Error "Ngrok tunnel failed to start."
             exit 1
           }
 
-          Write-Host "===================================================="
-          Write-Host "✅ RDP તૈયાર છે! (માત્ર 2 મિનિટમાં)"
-          Write-Host "🌐 Server Address : $($url -replace 'tcp://', '')"
-          Write-Host "👤 Username       : administrator"
-          Write-Host "🔑 Password       : (સેટ કરેલો પાસવર્ડ અથવા Admin@2026#AI)"
-          Write-Host "🤖 AI મોડેલ      : ${{ github.event.inputs.ai_model }}"
-          Write-Host "💡 સૂચના: RDP માં લોગિન થયા પછી ડેસ્કટોપ પર 'Start_AI_Chat.bat' પર ડબલ-ક્લિક કરો."
-          Write-Host "===================================================="
+          $rdpAddr = $url -replace 'tcp://', ''
+          $rdpPass = '${{ inputs.rdp_password }}'
+          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'JGV@AiAgent2026#' }
+
+          # Telegram Auto Agent listener script (polls commands from TG_CHAT_ID)
+          $agentScript = "${{ env.AUTO_DIR }}\tg_auto_agent.ps1"
+          @"
+          `$botToken = '${{ env.TG_BOT_TOKEN }}'
+          `$chatId = '${{ env.TG_CHAT_ID }}'
+          `$offset = 0
+
+          function Send-Tg([string]`$text) {
+            `$uri = "https://api.telegram.org/bot`$botToken/sendMessage"
+            Invoke-RestMethod -Uri `$uri -Method Post -Body @{
+              chat_id = `$chatId
+              text    = `$text
+            } -ErrorAction SilentlyContinue | Out-Null
+          }
+
+          Send-Tg "🟢 JGV AI & RDP Online`nRDP: $rdpAddr`nUser: administrator`nPass: $rdpPass`nAuto Dir: ${{ env.AUTO_DIR }}`nCommands: /ai <prompt>, /code <prompt>, /auto, /status"
+
+          while (`$true) {
+            try {
+              `$updates = Invoke-RestMethod -Uri "https://api.telegram.org/bot`$botToken/getUpdates?offset=`$offset&timeout=15" -ErrorAction Stop
+              foreach (`$u in `$updates.result) {
+                `$offset = `$u.update_id + 1
+                `$msg = `$u.message
+                if (`$null -eq `$msg -or [string]`$msg.chat.id -ne `$chatId) { continue }
+                `$txt = [string]`$msg.text
+                if ([string]::IsNullOrWhiteSpace(`$txt)) { continue }
+
+                if (`$txt.StartsWith('/ai ')) {
+                  `$q = `$txt.Substring(4)
+                  `$ans = & C:\Ollama\ollama.exe run dolphin-llama3:8b `$q 2>&1 | Out-String
+                  if (`$ans.Length -gt 3800) { `$ans = `$ans.Substring(0, 3800) }
+                  Send-Tg "🤖 JGV AI:`n`$ans"
+                } elseif (`$txt.StartsWith('/code ')) {
+                  `$q = `$txt.Substring(6)
+                  `$ans = & C:\Ollama\ollama.exe run qwen2.5-coder:7b `$q 2>&1 | Out-String
+                  if (`$ans.Length -gt 3800) { `$ans = `$ans.Substring(0, 3800) }
+                  Send-Tg "💻 Professor Coder:`n`$ans"
+                } elseif (`$txt -eq '/auto') {
+                  `$out = & "${{ env.AUTO_DIR }}\start_auto.bat" 2>&1 | Out-String
+                  if (`$out.Length -gt 3800) { `$out = `$out.Substring(0, 3800) }
+                  Send-Tg "⚙️ Auto System:`n`$out"
+                } elseif (`$txt -eq '/status') {
+                  Send-Tg "✅ Active | RDP: $rdpAddr | Time: $(Get-Date -Format 'HH:mm:ss')"
+                }
+              }
+            } catch {
+              Start-Sleep -Seconds 5
+            }
+          }
+          "@ | Out-File -FilePath $agentScript -Encoding UTF8
+
+          Start-Process -FilePath "pwsh" -ArgumentList @("-ExecutionPolicy", "Bypass", "-File", $agentScript) -WindowStyle Hidden
+
+          Write-Host "======================================================"
+          Write-Host "RDP Address : $rdpAddr"
+          Write-Host "Username    : administrator"
+          Write-Host "Password    : $rdpPass"
+          Write-Host "Auto Dir    : ${{ env.AUTO_DIR }}"
+          Write-Host "Telegram ID : ${{ env.TG_CHAT_ID }}"
+          Write-Host "======================================================"
 
           while (-not $proc.HasExited) {
             Start-Sleep -Seconds 300
-            Write-Host "🟢 RDP + AI સેશન ચાલુ છે... ($(Get-Date -Format 'HH:mm:ss'))"
+            Write-Host "Session active at $(Get-Date -Format 'HH:mm:ss')"
           }

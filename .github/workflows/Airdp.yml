@@ -5,12 +5,12 @@ on:
     inputs:
       ngrok_token:
         type: string
-        description: 'Ngrok Authtoken (ખાલી રાખો તો default/secret વપરાશે)'
+        description: 'Ngrok Authtoken'
         required: false
         default: '3M2JQBBfJXXY9LHp24ZVMLyLaP7_o9VYez1gFLgstBQVqy5z'
       primary_model:
         type: choice
-        description: 'મુખ્ય AI મોડેલ પસંદ કરો'
+        description: 'Primary AI Model'
         required: true
         default: 'dolphin-llama3:8b'
         options:
@@ -18,14 +18,19 @@ on:
           - 'qwen2.5-coder:7b'
       pull_both_models:
         type: boolean
-        description: 'બંને મોડેલ (dolphin-llama3:8b અને qwen2.5-coder:7b) ડાઉનલોડ કરવા છે?'
+        description: 'Download both dolphin-llama3:8b and qwen2.5-coder:7b?'
         required: true
         default: true
+      rdp_username:
+        type: string
+        description: 'Windows RDP Username'
+        required: false
+        default: 'Admin'
       rdp_password:
         type: string
-        description: 'Windows administrator RDP Password'
+        description: 'Windows RDP Password'
         required: false
-        default: 'JGV@AiAgent2026#'
+        default: 'Vishnu'
 
 env:
   TG_BOT_TOKEN: '8225595203:AAGMnDqfiA6jRPaGSZadFOidk33ujPnu25k'
@@ -77,19 +82,31 @@ jobs:
           }
           .\ngrok\ngrok.exe config add-authtoken $token
 
-      - name: 🔧 Enable RDP & Administrator Account
+      - name: 🔧 Enable RDP & Configure Admin User
         shell: pwsh
         run: |
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
 
-          $pass = '${{ inputs.rdp_password }}'
-          if ([string]::IsNullOrWhiteSpace($pass)) {
-            $pass = 'Vishnu'
+          $rdpUser = '${{ inputs.rdp_username }}'
+          if ([string]::IsNullOrWhiteSpace($rdpUser)) { $rdpUser = 'Admin' }
+
+          $rdpPass = '${{ inputs.rdp_password }}'
+          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'Vishnu' }
+
+          $existing = net user $rdpUser 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            net user $rdpUser "$rdpPass" /active:yes
+          } else {
+            net user $rdpUser "$rdpPass" /add /active:yes
           }
-          net user administrator $pass /active:yes
-          net localgroup administrators administrator /add
+
+          net localgroup Administrators $rdpUser /add
+          if ($LASTEXITCODE -ne 0) {
+            $adminGroup = (Get-LocalGroup -SID "S-1-5-32-544").Name
+            net localgroup "$adminGroup" $rdpUser /add
+          }
 
       - name: 🤖 Install Portable Ollama & Pull AI Models
         shell: pwsh
@@ -164,10 +181,11 @@ jobs:
           }
 
           $rdpAddr = $url -replace 'tcp://', ''
+          $rdpUser = '${{ inputs.rdp_username }}'
+          if ([string]::IsNullOrWhiteSpace($rdpUser)) { $rdpUser = 'Admin' }
           $rdpPass = '${{ inputs.rdp_password }}'
-          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'JGV@AiAgent2026#' }
+          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'Vishnu' }
 
-          # Telegram Auto Agent listener script (polls commands from TG_CHAT_ID)
           $agentScript = "${{ env.AUTO_DIR }}\tg_auto_agent.ps1"
           @"
           `$botToken = '${{ env.TG_BOT_TOKEN }}'
@@ -182,7 +200,7 @@ jobs:
             } -ErrorAction SilentlyContinue | Out-Null
           }
 
-          Send-Tg "🟢 JGV AI & RDP Online`nRDP: $rdpAddr`nUser: administrator`nPass: $rdpPass`nAuto Dir: ${{ env.AUTO_DIR }}`nCommands: /ai <prompt>, /code <prompt>, /auto, /status"
+          Send-Tg "🟢 JGV AI & RDP Online`nRDP: $rdpAddr`nUser: $rdpUser`nPass: $rdpPass`nAuto Dir: ${{ env.AUTO_DIR }}`nCommands: /ai <prompt>, /code <prompt>, /auto, /status"
 
           while (`$true) {
             try {
@@ -209,7 +227,7 @@ jobs:
                   if (`$out.Length -gt 3800) { `$out = `$out.Substring(0, 3800) }
                   Send-Tg "⚙️ Auto System:`n`$out"
                 } elseif (`$txt -eq '/status') {
-                  Send-Tg "✅ Active | RDP: $rdpAddr | Time: $(Get-Date -Format 'HH:mm:ss')"
+                  Send-Tg "✅ Active | RDP: $rdpAddr | User: $rdpUser | Time: $(Get-Date -Format 'HH:mm:ss')"
                 }
               }
             } catch {
@@ -222,7 +240,7 @@ jobs:
 
           Write-Host "======================================================"
           Write-Host "RDP Address : $rdpAddr"
-          Write-Host "Username    : Admin"
+          Write-Host "Username    : $rdpUser"
           Write-Host "Password    : $rdpPass"
           Write-Host "Auto Dir    : ${{ env.AUTO_DIR }}"
           Write-Host "Telegram ID : ${{ env.TG_CHAT_ID }}"

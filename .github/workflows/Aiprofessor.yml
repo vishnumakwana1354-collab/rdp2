@@ -20,10 +20,10 @@ jobs:
     timeout-minutes: 9999
 
     steps:
-      - name: 🔽 Checkout Repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: 📦 Install Node.js 24, Python 3.12 & Ollama
+      - name: Install Node.js 24, Python 3.12 and Ollama
         shell: pwsh
         run: |
           Write-Host "Installing Node.js 24, Python 3.12, and Ollama via winget..."
@@ -34,13 +34,12 @@ jobs:
           winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
           winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements
 
-          # Refresh PATH
           $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
           node -v
           npm -v
           python --version
 
-      - name: 🧠 Start Ollama & Build Professor AI Agent
+      - name: Start Ollama and Build Professor AI Agent
         shell: pwsh
         run: |
           $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
@@ -60,21 +59,17 @@ jobs:
           Write-Host "Pulling dedicated coding model: qwen2.5-coder:7b..."
           & $ollamaExe pull qwen2.5-coder:7b
 
-          Write-Host "Creating custom 'professor-ai' (Assistant + Planner + Agent)..."
+          Write-Host "Creating custom professor-ai model..."
           New-Item -ItemType Directory -Force -Path "C:\professor-ai" | Out-Null
-          $modelfile = @"
-FROM $baseModel
-PARAMETER temperature 0.7
-PARAMETER num_ctx 8192
-SYSTEM """You are Professor AI (JGV AI JARVIS Core) — an autonomous AI Assistant, Task Planner, and Software Engineer. You answer clearly, break complex tasks into practical steps, and provide clean, working code and explanations."""
-"@
+          $sysPrompt = "You are Professor AI (JGV AI JARVIS Core) - an autonomous AI Assistant, Task Planner, and Software Engineer. Answer clearly, break complex tasks into practical steps, and provide clean, working code and explanations."
+          $modelfile = "FROM " + $baseModel + "`nPARAMETER temperature 0.7`nPARAMETER num_ctx 8192`nSYSTEM `"" + $sysPrompt + "`""
           Set-Content -Path "C:\professor-ai\Modelfile" -Value $modelfile -Encoding UTF8
           & $ollamaExe create professor-ai -f "C:\professor-ai\Modelfile"
 
-          Write-Host "✅ Available Ollama Models:"
+          Write-Host "Available Ollama Models:"
           & $ollamaExe list
 
-      - name: 📎 Setup & Start Paperclip AI (Professor AI Edition)
+      - name: Setup and Start Paperclip AI
         shell: pwsh
         run: |
           $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
@@ -85,7 +80,7 @@ SYSTEM """You are Professor AI (JGV AI JARVIS Core) — an autonomous AI Assista
           $env:OPENAI_BASE_URL = "http://127.0.0.1:11434/v1"
           $env:OPENAI_API_KEY = "ollama"
 
-          Write-Host "Cloning & installing Paperclip..."
+          Write-Host "Cloning and installing Paperclip..."
           git clone https://github.com/paperclipai/paperclip.git C:\paperclip
           Set-Location C:\paperclip
           npm install
@@ -97,12 +92,7 @@ SYSTEM """You are Professor AI (JGV AI JARVIS Core) — an autonomous AI Assista
           Start-Process -FilePath "npm.cmd" -ArgumentList "run", "start" -WorkingDirectory "C:\paperclip" -WindowStyle Hidden
           Start-Sleep -Seconds 5
 
-          $batContent = @"
-@echo off
-title Professor AI - Assistant, Agent & Coder
-start http://localhost:3100
-ollama run professor-ai
-"@
+          $batContent = "@echo off`r`ntitle Professor AI - Assistant, Agent and Coder`r`nstart http://localhost:3100`r`nollama run professor-ai"
           Set-Content -Path "$env:PUBLIC\Desktop\Start_Professor_AI.bat" -Value $batContent -Encoding ASCII
 
           $WshShell = New-Object -comObject WScript.Shell
@@ -110,15 +100,16 @@ ollama run professor-ai
           $Shortcut.TargetPath = "http://localhost:3100"
           $Shortcut.Save()
 
-      - name: 🔽 Download Ngrok
+      - name: Download and Extract Ngrok
+        shell: pwsh
         run: |
           Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+          Expand-Archive ngrok.zip -DestinationPath . -Force
 
-      - name: 📦 Extract Ngrok
-        run: Expand-Archive ngrok.zip
-
-      - name: 🔐 Set Ngrok Authtoken
+      - name: Set Ngrok Authtoken
         shell: pwsh
+        env:
+          NGROK_AUTH: ${{ secrets.TAKEN }}
         run: |
           $inputToken = '${{ github.event.inputs.increment }}'
           $envToken = $Env:NGROK_AUTH
@@ -132,17 +123,16 @@ ollama run professor-ai
           }
           Write-Host "Using ngrok token: $($token.Substring(0,[Math]::Min(10,$token.Length)))***"
           .\ngrok\ngrok.exe config add-authtoken $token
-        env:
-          NGROK_AUTH: ${{ secrets.TAKEN }}
 
-      - name: 🔧 Enable RDP & Configure Firewall
+      - name: Enable RDP and Configure Firewall
+        shell: pwsh
         run: |
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
           if (Test-Path wallpaper.bat) { Copy-Item wallpaper.bat D:\a\wallpaper.bat }
 
-      - name: 🚀 Start Ngrok + Configure RDP Tunnel
+      - name: Start Ngrok and Configure RDP Tunnel
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -151,11 +141,11 @@ ollama run professor-ai
           $stderr = Join-Path $PWD "ngrok-error.log"
 
           if (-not (Test-Path $ngrok)) {
-            Write-Host "❌ Ngrok executable not found: $ngrok"
+            Write-Host "Ngrok executable not found: $ngrok"
             exit 1
           }
 
-          Write-Host "🚀 Starting Ngrok from: $ngrok"
+          Write-Host "Starting Ngrok from: $ngrok"
           $proc = Start-Process `
             -FilePath $ngrok `
             -ArgumentList @("tcp", "3389") `
@@ -173,7 +163,7 @@ ollama run professor-ai
             Start-Sleep -Seconds 2
 
             if ($proc.HasExited) {
-              Write-Host "❌ Ngrok exited with code: $($proc.ExitCode)"
+              Write-Host "Ngrok exited with code: $($proc.ExitCode)"
               if (Test-Path $stderr) { Get-Content $stderr }
               if (Test-Path $stdout) { Get-Content $stdout }
               exit 1
@@ -189,19 +179,19 @@ ollama run professor-ai
                 }
               }
             } catch {
-              Write-Host "⏳ Waiting for Ngrok API... ($i/20)"
+              Write-Host "Waiting for Ngrok API... ($i/20)"
             }
           }
 
           if (-not $ready) {
-            Write-Host "❌ Ngrok started but no tunnel became available."
+            Write-Host "Ngrok started but no tunnel became available."
             if (Test-Path $stderr) { Get-Content $stderr }
             if (Test-Path $stdout) { Get-Content $stdout }
             exit 1
           }
 
-          Write-Host "✅ Ngrok process is running (PID: $($proc.Id))"
-          Write-Host "✅ Ngrok Public URL: $url"
+          Write-Host "Ngrok process is running (PID: $($proc.Id))"
+          Write-Host "Ngrok Public URL: $url"
           Set-Content -Path "C:\ngrok_url.txt" -Value $url -Encoding UTF8
 
           $escapedUrl = $url.Replace('"', '\"')
@@ -209,19 +199,21 @@ ollama run professor-ai
           $escapedPass = 'Vishnu'.Replace('"','\"')
           $osVersion = 'Latest'
 
-          Write-Host "⚙️ Running RDP setup..."
-          $cmd = ".\start.bat `"$escapedUrl`" `"$escapedUser`" `"$escapedPass`" `"$osVersion`""
-          cmd.exe /c $cmd
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "❌ start.bat failed with exit code $LASTEXITCODE"
-            exit $LASTEXITCODE
+          if (Test-Path ".\start.bat") {
+            Write-Host "Running RDP setup..."
+            $cmd = ".\start.bat `"$escapedUrl`" `"$escapedUser`" `"$escapedPass`" `"$osVersion`""
+            cmd.exe /c $cmd
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "start.bat failed with exit code $LASTEXITCODE"
+              exit $LASTEXITCODE
+            }
           }
 
-          Write-Host "🌐 Ngrok API response:"
+          Write-Host "Ngrok API response:"
           curl.exe -s http://127.0.0.1:4040/api/tunnels
           Write-Host ""
 
-      - name: 🤖 Setup & Start JGV AI JARVIS Telegram Bot
+      - name: Setup and Start JGV AI JARVIS Telegram Bot
         shell: pwsh
         run: |
           $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
@@ -248,33 +240,33 @@ OUT_DIR = r"C:\jarvis-bot\output"
 USER_MODE = {}
 
 MODE_LABELS = {
-    "ask": "🧠 Ask Professor AI",
-    "code": "💻 Code Generator",
-    "file": "📁 File / App Builder",
-    "plan": "📋 Project Planner",
+    "ask": "Ask Professor AI",
+    "code": "Code Generator",
+    "file": "File / App Builder",
+    "plan": "Project Planner",
 }
 
 def main_keyboard(active_mode="ask"):
     def mark(key, label):
-        return f"✅ {label}" if active_mode == key else label
+        return f"[ACTIVE] {label}" if active_mode == key else label
 
     return {
         "inline_keyboard": [
             [
-                {"text": "📡 JARVIS Status", "callback_data": "act_status"},
-                {"text": "🖥️ RDP Info", "callback_data": "act_rdp"},
+                {"text": "JARVIS Status", "callback_data": "act_status"},
+                {"text": "RDP Info", "callback_data": "act_rdp"},
             ],
             [
-                {"text": mark("ask", "🧠 Ask AI"), "callback_data": "mode_ask"},
-                {"text": mark("code", "💻 Write Code"), "callback_data": "mode_code"},
+                {"text": mark("ask", "Ask AI"), "callback_data": "mode_ask"},
+                {"text": mark("code", "Write Code"), "callback_data": "mode_code"},
             ],
             [
-                {"text": mark("file", "📁 Build File"), "callback_data": "mode_file"},
-                {"text": mark("plan", "📋 App Plan"), "callback_data": "mode_plan"},
+                {"text": mark("file", "Build File"), "callback_data": "mode_file"},
+                {"text": mark("plan", "App Plan"), "callback_data": "mode_plan"},
             ],
             [
-                {"text": "📦 Last File", "callback_data": "act_lastfile"},
-                {"text": "🔄 Reset Mode", "callback_data": "act_reset"},
+                {"text": "Last File", "callback_data": "act_lastfile"},
+                {"text": "Reset Mode", "callback_data": "act_reset"},
             ],
         ]
     }
@@ -343,28 +335,28 @@ def get_status_card(mode="ask"):
     ngrok_url = get_ngrok_url()
 
     return (
-        "╔══════════════════════╗\n"
-        "   🤖 JGV AI - JARVIS PANEL\n"
-        "╚══════════════════════╝\n"
-        f"🟢 Status: ONLINE\n"
-        f"🎛️ Active Mode: {MODE_LABELS.get(mode, mode)}\n"
-        f"🧠 Models: {model_str}\n"
-        f"🌐 RDP Tunnel: {ngrok_url}\n"
-        f"💾 Free Disk: {free_gb} GB\n\n"
-        "👇 નીચેના બટન પર ક્લિક કરીને મોડ પસંદ કરો અથવા સીધો મેસેજ લખો:"
+        "====================================\n"
+        "       JGV AI - JARVIS PANEL\n"
+        "====================================\n"
+        f"Status: ONLINE\n"
+        f"Active Mode: {MODE_LABELS.get(mode, mode)}\n"
+        f"Models: {model_str}\n"
+        f"RDP Tunnel: {ngrok_url}\n"
+        f"Free Disk: {free_gb} GB\n\n"
+        "Select a button below or type a message:"
     )
 
 def get_rdp_card():
     ngrok_url = get_ngrok_url()
     host_port = ngrok_url.replace("tcp://", "")
     return (
-        "🖥️ WINDOWS RDP CONNECTION DETAILS\n"
-        "──────────────────────────\n"
-        f"🔗 Address: {host_port}\n"
-        "👤 Username: Admin\n"
-        "🔑 Password: Vishnu\n"
-        "📎 Paperclip UI: http://localhost:3100\n"
-        "──────────────────────────"
+        "WINDOWS RDP CONNECTION DETAILS\n"
+        "------------------------------\n"
+        f"Address: {host_port}\n"
+        "Username: Admin\n"
+        "Password: Vishnu\n"
+        "Paperclip UI: http://localhost:3100\n"
+        "------------------------------"
     )
 
 def extract_code_and_ext(raw_text, prompt_hint=""):
@@ -399,11 +391,11 @@ def extract_code_and_ext(raw_text, prompt_hint=""):
 def handle_prompt(chat_id, mode, prompt):
     kb = main_keyboard(mode)
     if mode == "code":
-        send_msg(chat_id, "💻 qwen2.5-coder:7b કોડ લખી રહ્યું છે...")
+        send_msg(chat_id, "Generating code with qwen2.5-coder:7b...")
         ans = query_ollama("qwen2.5-coder:7b", f"Write clean, complete, working code for:\n{prompt}")
         send_msg(chat_id, ans or "No output.", kb)
     elif mode == "file":
-        send_msg(chat_id, "📁 JARVIS તૈયાર ફાઈલ બનાવી રહ્યું છે...")
+        send_msg(chat_id, "Building file with JARVIS...")
         ans = query_ollama(
             "qwen2.5-coder:7b",
             f"Return ONLY complete, ready-to-run code inside a single markdown code block for:\n{prompt}",
@@ -413,17 +405,17 @@ def handle_prompt(chat_id, mode, prompt):
         fpath = os.path.join(OUT_DIR, fname)
         with open(fpath, "w", encoding="utf-8") as f:
             f.write(code)
-        send_doc(chat_id, fpath, f"✅ JGV AI Generated File: {fname}")
-        send_msg(chat_id, "આગળ શું બનાવવું છે? નીચેથી પસંદ કરો:", kb)
+        send_doc(chat_id, fpath, f"JGV AI Generated File: {fname}")
+        send_msg(chat_id, "What would you like to build next?", kb)
     elif mode == "plan":
-        send_msg(chat_id, "📋 Professor AI પ્રોજેક્ટ પ્લાન બનાવી રહ્યું છે...")
+        send_msg(chat_id, "Creating project plan with Professor AI...")
         ans = query_ollama(
             "professor-ai",
             f"Create a clear step-by-step architecture, file list, and implementation plan for:\n{prompt}",
         )
         send_msg(chat_id, ans or "No output.", kb)
     else:
-        send_msg(chat_id, "🧠 Professor AI વિચારી રહ્યું છે...")
+        send_msg(chat_id, "Thinking with Professor AI...")
         ans = query_ollama("professor-ai", prompt)
         send_msg(chat_id, ans or "No output.", kb)
 
@@ -434,10 +426,10 @@ def send_last_file(chat_id, mode):
         reverse=True,
     )
     if not files:
-        send_msg(chat_id, "📂 હજુ સુધી કોઈ ફાઈલ બની નથી. પહેલા '📁 Build File' મોડમાં કંઈક બનાવો.", main_keyboard(mode))
+        send_msg(chat_id, "No file generated yet. Use Build File mode first.", main_keyboard(mode))
         return
     latest = files[0]
-    send_doc(chat_id, latest, f"📦 Latest File: {os.path.basename(latest)}")
+    send_doc(chat_id, latest, f"Latest File: {os.path.basename(latest)}")
 
 def main():
     offset = None
@@ -486,7 +478,7 @@ def main():
                         edit_msg(
                             chat_id,
                             msg_id,
-                            f"✅ મોડ બદલાયો: {MODE_LABELS.get(new_mode, new_mode)}\n\nહવે તમારો પ્રશ્ન, કોડ કે ફાઈલની વિગત લખીને મોકલો:",
+                            f"Mode switched to: {MODE_LABELS.get(new_mode, new_mode)}\n\nSend your prompt, code request, or file details:",
                             main_keyboard(new_mode),
                         )
                     continue
@@ -527,10 +519,14 @@ if __name__ == "__main__":
 
           Set-Content -Path "C:\jarvis-bot\bot.py" -Value $botCode -Encoding UTF8
           Start-Process -FilePath "python" -ArgumentList "C:\jarvis-bot\bot.py" -WindowStyle Hidden
-          Write-Host "✅ JGV AI JARVIS Telegram Bot started in background."
+          Write-Host "JGV AI JARVIS Telegram Bot started in background."
 
-      - name: 🔁 Keep Runner & Ngrok Alive
+      - name: Keep Runner and Ngrok Alive
         shell: pwsh
         run: |
-          Write-Host "🔁 Keeping runner, JARVIS bot, and Ngrok tunnel alive..."
-          & .\loop.bat
+          Write-Host "Keeping runner, JARVIS bot, and Ngrok tunnel alive..."
+          if (Test-Path ".\loop.bat") {
+            & .\loop.bat
+          } else {
+            while ($true) { Start-Sleep -Seconds 60 }
+          }

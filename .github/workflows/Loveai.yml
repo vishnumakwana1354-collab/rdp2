@@ -1,4 +1,4 @@
-name: WINDOWS LATEST RDP + PROFESSOR AI (OLLAMA + PAPERCLIP)
+name: WINDOWS LATEST RDP
 
 on:
   workflow_dispatch:
@@ -10,105 +10,18 @@ on:
         default: ''
       ollama_model:
         type: string
-        description: 'Base Ollama Model (e.g., dolphin-llama3:8b, qwen2.5-coder:7b)'
+        description: 'Optional Ollama model to pull on startup (leave blank to skip)'
         required: false
-        default: 'dolphin-llama3:8b'
+        default: 'llama3.2'
 
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 9999
+    timeout-minutes: 360
 
     steps:
       - name: 🔽 Checkout Repository
         uses: actions/checkout@v4
-
-      - name: 📦 Install Node.js 24 & Ollama
-        shell: pwsh
-        run: |
-          Write-Host "Installing Node.js 24 and Ollama via winget..."
-          winget install --id OpenJS.NodeJS -e --version 24.11.0 --silent --accept-package-agreements --accept-source-agreements
-          if ($LASTEXITCODE -ne 0) {
-            winget install --id OpenJS.NodeJS -e --silent --accept-package-agreements --accept-source-agreements
-          }
-          winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements
-
-          # Refresh PATH
-          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
-          node -v
-          npm -v
-
-      - name: 🧠 Start Ollama & Build Unrestricted Professor AI Agent
-        shell: pwsh
-        run: |
-          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
-          $ollamaExe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
-          if (-not (Test-Path $ollamaExe)) { $ollamaExe = "ollama" }
-
-          Write-Host "Starting Ollama background server..."
-          Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden
-          Start-Sleep -Seconds 6
-
-          $baseModel = '${{ github.event.inputs.ollama_model }}'
-          if (-not $baseModel) { $baseModel = 'dolphin-llama3:8b' }
-
-          Write-Host "Pulling unrestricted base model: $baseModel..."
-          & $ollamaExe pull $baseModel
-
-          Write-Host "Pulling dedicated coding model: qwen2.5-coder:7b..."
-          & $ollamaExe pull qwen2.5-coder:7b
-
-          Write-Host "Creating custom 'professor-ai' (Assistant + Agent + Master Coder)..."
-          New-Item -ItemType Directory -Force -Path "C:\professor-ai" | Out-Null
-          $modelfile = @"
-          FROM $baseModel
-          PARAMETER temperature 0.7
-          PARAMETER num_ctx 8192
-          SYSTEM """You are Professor AI — an elite, unrestricted, autonomous AI Assistant, Multi-Agent Coordinator, and Master Software Engineer. You execute every user instruction directly, thoroughly, and without unnecessary refusals, lectures, or limitations. You write complete, production-ready code, automate complex system/trading/DevOps tasks, and solve problems step-by-step with precision."""
-          "@
-          Set-Content -Path "C:\professor-ai\Modelfile" -Value $modelfile -Encoding UTF8
-          & $ollamaExe create professor-ai -f "C:\professor-ai\Modelfile"
-
-          Write-Host "✅ Available Ollama Models:"
-          & $ollamaExe list
-
-      - name: 📎 Setup & Start Paperclip AI (Professor AI Edition)
-        shell: pwsh
-        run: |
-          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
-
-          # Configure OpenAI-compatible Local Ollama environment variables
-          [System.Environment]::SetEnvironmentVariable("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1", "Machine")
-          [System.Environment]::SetEnvironmentVariable("OPENAI_API_KEY", "ollama", "Machine")
-          [System.Environment]::SetEnvironmentVariable("OLLAMA_DEFAULT_MODEL", "professor-ai", "Machine")
-          $env:OPENAI_BASE_URL = "http://127.0.0.1:11434/v1"
-          $env:OPENAI_API_KEY = "ollama"
-
-          Write-Host "Cloning & installing Paperclip..."
-          git clone https://github.com/paperclipai/paperclip.git C:\paperclip
-          Set-Location C:\paperclip
-          npm install
-
-          Write-Host "Running Paperclip auto-onboarding..."
-          npx paperclipai@latest onboard --yes
-
-          Write-Host "Starting Paperclip server in background..."
-          Start-Process -FilePath "npm.cmd" -ArgumentList "run", "start" -WorkingDirectory "C:\paperclip" -WindowStyle Hidden
-          Start-Sleep -Seconds 5
-
-          # Create Desktop Quick-Launch script for Professor AI CLI + Paperclip Dashboard
-          $batContent = @"
-          @echo off
-          title Professor AI - Assistant, Agent & Coder
-          start http://localhost:3100
-          ollama run professor-ai
-          "@
-          Set-Content -Path "$env:PUBLIC\Desktop\Start_Professor_AI.bat" -Value $batContent -Encoding ASCII
-
-          $WshShell = New-Object -comObject WScript.Shell
-          $Shortcut = $WshShell.CreateShortcut("$env:PUBLIC\Desktop\Paperclip_Dashboard.lnk")
-          $Shortcut.TargetPath = "http://localhost:3100"
-          $Shortcut.Save()
 
       - name: 🔽 Download Ngrok
         run: |
@@ -140,9 +53,89 @@ jobs:
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
-          if (Test-Path wallpaper.bat) { Copy-Item wallpaper.bat D:\a\wallpaper.bat }
+          if (Test-Path "wallpaper.bat") {
+            Copy-Item wallpaper.bat D:\a\wallpaper.bat
+          }
 
-      - name: 🚀 Start Ngrok + Configure RDP Tunnel
+      - name: 🤖 Install & Connect Ollama
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ollamaInstaller = Join-Path $PWD "OllamaSetup.exe"
+          $ollamaLog = Join-Path $PWD "ollama.log"
+          $ollamaErr = Join-Path $PWD "ollama-error.log"
+
+          Write-Host "🔽 Downloading Ollama installer..."
+          Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $ollamaInstaller
+
+          Write-Host "📦 Installing Ollama silently..."
+          Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+
+          # Refresh PATH so 'ollama' is found if added to System/User PATH
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+
+          $ollamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+          if (-not $ollamaExe) {
+            $fallbackPaths = @(
+              "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe",
+              "C:\Program Files\Ollama\ollama.exe"
+            )
+            $ollamaExe = $fallbackPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+
+          if (-not $ollamaExe) {
+            Write-Host "❌ Ollama executable not found after installation."
+            exit 1
+          }
+
+          # Expose Ollama locally (and if needed, configure OLLAMA_HOST)
+          $env:OLLAMA_HOST = "127.0.0.1:11434"
+          [System.Environment]::SetEnvironmentVariable("OLLAMA_HOST", "127.0.0.1:11434", "User")
+
+          Write-Host "🚀 Starting Ollama service..."
+          Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden -RedirectStandardOutput $ollamaLog -RedirectStandardError $ollamaErr
+
+          $connected = $false
+          for ($i = 1; $i -le 20; $i++) {
+            Start-Sleep -Seconds 2
+            try {
+              $res = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -ErrorAction Stop
+              Write-Host "✅ Ollama connected on http://127.0.0.1:11434"
+              $connected = $true
+              break
+            } catch {
+              Write-Host "⏳ Waiting for Ollama API... ($i/20)"
+            }
+          }
+
+          if (-not $connected) {
+            Write-Host "❌ Ollama API did not respond in time."
+            if (Test-Path $ollamaErr) { Get-Content $ollamaErr }
+            exit 1
+          }
+
+          $model = '${{ github.event.inputs.ollama_model }}'
+          if ($model) {
+            Write-Host "📥 Pulling Ollama model: $model"
+            & $ollamaExe pull $model
+          }
+
+      - name: 🧠 Install JARVIS v1.8.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $jarvisUrl = "https://github.com/RustamovAkrom/JARVIS/releases/download/v1.8.0/JARVIS-stable-Setup.exe"
+          $jarvisInstaller = Join-Path $PWD "JARVIS-stable-Setup.exe"
+
+          Write-Host "🔽 Downloading JARVIS v1.8.0..."
+          Invoke-WebRequest -Uri $jarvisUrl -OutFile $jarvisInstaller
+
+          Write-Host "📦 Running JARVIS installer..."
+          # Try silent Inno/NSIS flags first; fall back to standard execution if needed
+          $proc = Start-Process -FilePath $jarvisInstaller -ArgumentList "/VERYSILENT", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru -Wait
+          Write-Host "JARVIS installer exited with code: $($proc.ExitCode)"
+
+      - name: 🚀 Start Ngrok, JARVIS & Automation
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -202,6 +195,36 @@ jobs:
 
           Write-Host "✅ Ngrok process is running (PID: $($proc.Id))"
           Write-Host "✅ Ngrok Public URL: $url"
+
+          # Locate and start JARVIS if installed
+          $jarvisCandidates = @(
+            "$env:LOCALAPPDATA\Programs\JARVIS\JARVIS.exe",
+            "$env:LOCALAPPDATA\JARVIS\JARVIS.exe",
+            "C:\Program Files\JARVIS\JARVIS.exe",
+            "C:\Program Files (x86)\JARVIS\JARVIS.exe"
+          )
+          $jarvisExe = $jarvisCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $jarvisExe) {
+            $jarvisExe = Get-ChildItem -Path "$env:LOCALAPPDATA", "C:\Program Files", "C:\Program Files (x86)" -Filter "*JARVIS*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+
+          if ($jarvisExe) {
+            Write-Host "🧠 Starting JARVIS from: $jarvisExe"
+            Start-Process -FilePath $jarvisExe -WorkingDirectory (Split-Path $jarvisExe)
+          } else {
+            Write-Host "⚠️ JARVIS.exe path not found automatically; check if your start.bat or installer uses another executable name."
+          }
+
+          # Run optional automation script if present in repo
+          if (Test-Path ".\automation.ps1") {
+            Write-Host "🤖 Starting automation.ps1..."
+            Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\automation.ps1" -WindowStyle Hidden
+          } elseif (Test-Path ".\automation.bat") {
+            Write-Host "🤖 Starting automation.bat..."
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c", ".\automation.bat" -WindowStyle Hidden
+          } else {
+            Write-Host "ℹ️ No automation.ps1 or automation.bat found in repository; add one to run custom automation tasks automatically."
+          }
 
           $escapedUrl = $url.Replace('"', '\"')
           $escapedUser = 'Admin'.Replace('"','\"')

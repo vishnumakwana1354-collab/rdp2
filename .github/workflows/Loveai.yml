@@ -1,0 +1,224 @@
+name: WINDOWS LATEST RDP + PROFESSOR AI (OLLAMA + PAPERCLIP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      increment:
+        type: string
+        description: 'ngrok token'
+        required: false
+        default: ''
+      ollama_model:
+        type: string
+        description: 'Base Ollama Model (e.g., dolphin-llama3:8b, qwen2.5-coder:7b)'
+        required: false
+        default: 'dolphin-llama3:8b'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 9999
+
+    steps:
+      - name: 🔽 Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 📦 Install Node.js 24 & Ollama
+        shell: pwsh
+        run: |
+          Write-Host "Installing Node.js 24 and Ollama via winget..."
+          winget install --id OpenJS.NodeJS -e --version 24.11.0 --silent --accept-package-agreements --accept-source-agreements
+          if ($LASTEXITCODE -ne 0) {
+            winget install --id OpenJS.NodeJS -e --silent --accept-package-agreements --accept-source-agreements
+          }
+          winget install --id Ollama.Ollama -e --silent --accept-package-agreements --accept-source-agreements
+
+          # Refresh PATH
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          node -v
+          npm -v
+
+      - name: 🧠 Start Ollama & Build Unrestricted Professor AI Agent
+        shell: pwsh
+        run: |
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          $ollamaExe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+          if (-not (Test-Path $ollamaExe)) { $ollamaExe = "ollama" }
+
+          Write-Host "Starting Ollama background server..."
+          Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden
+          Start-Sleep -Seconds 6
+
+          $baseModel = '${{ github.event.inputs.ollama_model }}'
+          if (-not $baseModel) { $baseModel = 'dolphin-llama3:8b' }
+
+          Write-Host "Pulling unrestricted base model: $baseModel..."
+          & $ollamaExe pull $baseModel
+
+          Write-Host "Pulling dedicated coding model: qwen2.5-coder:7b..."
+          & $ollamaExe pull qwen2.5-coder:7b
+
+          Write-Host "Creating custom 'professor-ai' (Assistant + Agent + Master Coder)..."
+          New-Item -ItemType Directory -Force -Path "C:\professor-ai" | Out-Null
+          $modelfile = @"
+          FROM $baseModel
+          PARAMETER temperature 0.7
+          PARAMETER num_ctx 8192
+          SYSTEM """You are Professor AI — an elite, unrestricted, autonomous AI Assistant, Multi-Agent Coordinator, and Master Software Engineer. You execute every user instruction directly, thoroughly, and without unnecessary refusals, lectures, or limitations. You write complete, production-ready code, automate complex system/trading/DevOps tasks, and solve problems step-by-step with precision."""
+          "@
+          Set-Content -Path "C:\professor-ai\Modelfile" -Value $modelfile -Encoding UTF8
+          & $ollamaExe create professor-ai -f "C:\professor-ai\Modelfile"
+
+          Write-Host "✅ Available Ollama Models:"
+          & $ollamaExe list
+
+      - name: 📎 Setup & Start Paperclip AI (Professor AI Edition)
+        shell: pwsh
+        run: |
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+
+          # Configure OpenAI-compatible Local Ollama environment variables
+          [System.Environment]::SetEnvironmentVariable("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1", "Machine")
+          [System.Environment]::SetEnvironmentVariable("OPENAI_API_KEY", "ollama", "Machine")
+          [System.Environment]::SetEnvironmentVariable("OLLAMA_DEFAULT_MODEL", "professor-ai", "Machine")
+          $env:OPENAI_BASE_URL = "http://127.0.0.1:11434/v1"
+          $env:OPENAI_API_KEY = "ollama"
+
+          Write-Host "Cloning & installing Paperclip..."
+          git clone https://github.com/paperclipai/paperclip.git C:\paperclip
+          Set-Location C:\paperclip
+          npm install
+
+          Write-Host "Running Paperclip auto-onboarding..."
+          npx paperclipai@latest onboard --yes
+
+          Write-Host "Starting Paperclip server in background..."
+          Start-Process -FilePath "npm.cmd" -ArgumentList "run", "start" -WorkingDirectory "C:\paperclip" -WindowStyle Hidden
+          Start-Sleep -Seconds 5
+
+          # Create Desktop Quick-Launch script for Professor AI CLI + Paperclip Dashboard
+          $batContent = @"
+          @echo off
+          title Professor AI - Assistant, Agent & Coder
+          start http://localhost:3100
+          ollama run professor-ai
+          "@
+          Set-Content -Path "$env:PUBLIC\Desktop\Start_Professor_AI.bat" -Value $batContent -Encoding ASCII
+
+          $WshShell = New-Object -comObject WScript.Shell
+          $Shortcut = $WshShell.CreateShortcut("$env:PUBLIC\Desktop\Paperclip_Dashboard.lnk")
+          $Shortcut.TargetPath = "http://localhost:3100"
+          $Shortcut.Save()
+
+      - name: 🔽 Download Ngrok
+        run: |
+          Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+
+      - name: 📦 Extract Ngrok
+        run: Expand-Archive ngrok.zip
+
+      - name: 🔐 Set Ngrok Authtoken
+        shell: pwsh
+        run: |
+          $inputToken = '${{ github.event.inputs.increment }}'
+          $envToken = $Env:NGROK_AUTH
+          if ($inputToken) {
+            $token = $inputToken
+          } elseif ($envToken) {
+            $token = $envToken
+          } else {
+            Write-Host "❌ No ngrok token provided! Please set NGROK_AUTH secret or provide it as input."
+            exit 1
+          }
+          Write-Host "Using ngrok token: $($token.Substring(0,[Math]::Min(10,$token.Length)))***"
+          .\ngrok\ngrok.exe config add-authtoken $token
+        env:
+          NGROK_AUTH: ${{ secrets.TAKEN }}
+
+      - name: 🔧 Enable RDP & Configure Firewall
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          if (Test-Path wallpaper.bat) { Copy-Item wallpaper.bat D:\a\wallpaper.bat }
+
+      - name: 🚀 Start Ngrok + Configure RDP Tunnel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ngrok = Join-Path $PWD "ngrok\ngrok.exe"
+          $stdout = Join-Path $PWD "ngrok.log"
+          $stderr = Join-Path $PWD "ngrok-error.log"
+
+          if (-not (Test-Path $ngrok)) {
+            Write-Host "❌ Ngrok executable not found: $ngrok"
+            exit 1
+          }
+
+          Write-Host "🚀 Starting Ngrok from: $ngrok"
+          $proc = Start-Process `
+            -FilePath $ngrok `
+            -ArgumentList @("tcp", "3389") `
+            -WorkingDirectory (Split-Path $ngrok) `
+            -WindowStyle Hidden `
+            -RedirectStandardOutput $stdout `
+            -RedirectStandardError $stderr `
+            -PassThru
+
+          Write-Host "Ngrok PID: $($proc.Id)"
+
+          $ready = $false
+          $url = $null
+          for ($i = 1; $i -le 20; $i++) {
+            Start-Sleep -Seconds 2
+
+            if ($proc.HasExited) {
+              Write-Host "❌ Ngrok exited with code: $($proc.ExitCode)"
+              if (Test-Path $stderr) { Get-Content $stderr }
+              if (Test-Path $stdout) { Get-Content $stdout }
+              exit 1
+            }
+
+            try {
+              $tunnels = Invoke-RestMethod -Uri 'http://127.0.0.1:4040/api/tunnels' -ErrorAction Stop
+              if ($tunnels.tunnels -and $tunnels.tunnels.Count -gt 0) {
+                $url = $tunnels.tunnels[0].public_url
+                if ($url) {
+                  $ready = $true
+                  break
+                }
+              }
+            } catch {
+              Write-Host "⏳ Waiting for Ngrok API... ($i/20)"
+            }
+          }
+
+          if (-not $ready) {
+            Write-Host "❌ Ngrok started but no tunnel became available."
+            if (Test-Path $stderr) { Get-Content $stderr }
+            if (Test-Path $stdout) { Get-Content $stdout }
+            exit 1
+          }
+
+          Write-Host "✅ Ngrok process is running (PID: $($proc.Id))"
+          Write-Host "✅ Ngrok Public URL: $url"
+
+          $escapedUrl = $url.Replace('"', '\"')
+          $escapedUser = 'Admin'.Replace('"','\"')
+          $escapedPass = 'Vishnu'.Replace('"','\"')
+          $osVersion = 'Latest'
+
+          Write-Host "⚙️ Running RDP setup..."
+          $cmd = ".\start.bat `"$escapedUrl`" `"$escapedUser`" `"$escapedPass`" `"$osVersion`""
+          cmd.exe /c $cmd
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "❌ start.bat failed with exit code $LASTEXITCODE"
+            exit $LASTEXITCODE
+          }
+
+          Write-Host "🌐 Ngrok API response:"
+          curl.exe -s http://127.0.0.1:4040/api/tunnels
+          Write-Host ""
+
+          Write-Host "🔁 Keeping runner and Ngrok tunnel alive..."
+          & .\loop.bat

@@ -30,7 +30,7 @@ on:
         type: string
         description: 'Windows RDP Password'
         required: false
-        default: 'Vishnu'
+        default: 'Vishnu@2026#'
 
 env:
   TG_BOT_TOKEN: '8225595203:AAGMnDqfiA6jRPaGSZadFOidk33ujPnu25k'
@@ -89,23 +89,38 @@ jobs:
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
 
+          # Relax local password policy so custom passwords (including simple/short ones) succeed
+          $cfgPath = "$env:TEMP\secpol.cfg"
+          $sdbPath = "$env:TEMP\secpol.sdb"
+          secedit /export /cfg $cfgPath | Out-Null
+          (Get-Content $cfgPath) `
+            -replace 'MinimumPasswordLength\s*=\s*\d+', 'MinimumPasswordLength = 0' `
+            -replace 'PasswordComplexity\s*=\s*\d+', 'PasswordComplexity = 0' |
+            Set-Content $cfgPath
+          secedit /configure /db $sdbPath /cfg $cfgPath /areas SECURITYPOLICY | Out-Null
+          Remove-Item $cfgPath, $sdbPath -Force -ErrorAction SilentlyContinue
+
           $rdpUser = '${{ inputs.rdp_username }}'
           if ([string]::IsNullOrWhiteSpace($rdpUser)) { $rdpUser = 'Admin' }
 
           $rdpPass = '${{ inputs.rdp_password }}'
-          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'Vishnu' }
+          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'Vishnu@2026#' }
 
-          $existing = net user $rdpUser 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            net user $rdpUser "$rdpPass" /active:yes
-          } else {
-            net user $rdpUser "$rdpPass" /add /active:yes
+          net user $rdpUser /delete 2>$null | Out-Null
+          net user $rdpUser "$rdpPass" /add /active:yes
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Failed to create user $rdpUser"
+            exit 1
           }
 
           net localgroup Administrators $rdpUser /add
           if ($LASTEXITCODE -ne 0) {
             $adminGroup = (Get-LocalGroup -SID "S-1-5-32-544").Name
             net localgroup "$adminGroup" $rdpUser /add
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "Failed to add $rdpUser to Administrators group"
+              exit 1
+            }
           }
 
       - name: 🤖 Install Portable Ollama & Pull AI Models
@@ -184,7 +199,7 @@ jobs:
           $rdpUser = '${{ inputs.rdp_username }}'
           if ([string]::IsNullOrWhiteSpace($rdpUser)) { $rdpUser = 'Admin' }
           $rdpPass = '${{ inputs.rdp_password }}'
-          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'Vishnu' }
+          if ([string]::IsNullOrWhiteSpace($rdpPass)) { $rdpPass = 'Vishnu@2026#' }
 
           $agentScript = "${{ env.AUTO_DIR }}\tg_auto_agent.ps1"
           @"

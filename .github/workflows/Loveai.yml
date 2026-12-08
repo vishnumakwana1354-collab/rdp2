@@ -8,11 +8,16 @@ on:
         description: 'ngrok token'
         required: false
         default: ''
-      ollama_model:
+      primary_model:
         type: string
-        description: 'Optional Ollama model to pull on startup (leave blank to skip)'
+        description: 'Primary general/assistant Ollama model'
         required: false
-        default: 'llama3.2'
+        default: 'dolphin-llama3:8b'
+      coder_model:
+        type: string
+        description: 'Coding Ollama model'
+        required: false
+        default: 'qwen2.5-coder:7b'
 
 jobs:
   build:
@@ -57,7 +62,7 @@ jobs:
             Copy-Item wallpaper.bat D:\a\wallpaper.bat
           }
 
-      - name: 🤖 Install & Connect Ollama
+      - name: 🤖 Install & Connect Ollama + Pull Models
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -71,7 +76,6 @@ jobs:
           Write-Host "📦 Installing Ollama silently..."
           Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 
-          # Refresh PATH so 'ollama' is found if added to System/User PATH
           $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
 
           $ollamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
@@ -88,7 +92,6 @@ jobs:
             exit 1
           }
 
-          # Expose Ollama locally (and if needed, configure OLLAMA_HOST)
           $env:OLLAMA_HOST = "127.0.0.1:11434"
           [System.Environment]::SetEnvironmentVariable("OLLAMA_HOST", "127.0.0.1:11434", "User")
 
@@ -99,7 +102,7 @@ jobs:
           for ($i = 1; $i -le 20; $i++) {
             Start-Sleep -Seconds 2
             try {
-              $res = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -ErrorAction Stop
+              $null = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -ErrorAction Stop
               Write-Host "✅ Ollama connected on http://127.0.0.1:11434"
               $connected = $true
               break
@@ -114,11 +117,24 @@ jobs:
             exit 1
           }
 
-          $model = '${{ github.event.inputs.ollama_model }}'
-          if ($model) {
+          $models = @()
+          $m1 = '${{ github.event.inputs.primary_model }}'
+          $m2 = '${{ github.event.inputs.coder_model }}'
+          if ($m1) { $models += $m1 }
+          if ($m2 -and ($m2 -ne $m1)) { $models += $m2 }
+
+          foreach ($model in $models) {
             Write-Host "📥 Pulling Ollama model: $model"
             & $ollamaExe pull $model
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "⚠️ Warning: Failed to pull $model (exit code $LASTEXITCODE)"
+            } else {
+              Write-Host "✅ Model ready: $model"
+            }
           }
+
+          Write-Host "📋 Installed Ollama models:"
+          & $ollamaExe list
 
       - name: 🧠 Install JARVIS v1.8.0
         shell: pwsh
@@ -131,9 +147,47 @@ jobs:
           Invoke-WebRequest -Uri $jarvisUrl -OutFile $jarvisInstaller
 
           Write-Host "📦 Running JARVIS installer..."
-          # Try silent Inno/NSIS flags first; fall back to standard execution if needed
           $proc = Start-Process -FilePath $jarvisInstaller -ArgumentList "/VERYSILENT", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru -Wait
           Write-Host "JARVIS installer exited with code: $($proc.ExitCode)"
+
+      - name: ⚙️ Create & Configure Automation System
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $autoScript = Join-Path $PWD "ollama_automation.ps1"
+
+          $scriptContent = @'
+$ErrorActionPreference = 'Continue'
+$logFile = Join-Path $PSScriptRoot "automation-status.log"
+
+function Write-AutoLog($msg) {
+  $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg
+  Add-Content -Path $logFile -Value $line
+}
+
+Write-AutoLog "Automation system started (Models: dolphin-llama3:8b, qwen2.5-coder:7b)."
+
+while ($true) {
+  try {
+    $tags = Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 5 -ErrorAction Stop
+    $names = @($tags.models | ForEach-Object { $_.name })
+    Write-AutoLog "Ollama healthy. Loaded models: $($names -join ', ')"
+  } catch {
+    Write-AutoLog "Ollama health check failed; attempting restart..."
+    $ollamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+    if (-not $ollamaExe) {
+      $ollamaExe = "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"
+    }
+    if ($ollamaExe -and (Test-Path $ollamaExe)) {
+      $env:OLLAMA_HOST = "127.0.0.1:11434"
+      Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden
+    }
+  }
+  Start-Sleep -Seconds 60
+}
+'@
+          Set-Content -Path $autoScript -Value $scriptContent -Encoding UTF8
+          Write-Host "✅ Created automation script: $autoScript"
 
       - name: 🚀 Start Ngrok, JARVIS & Automation
         shell: pwsh
@@ -196,7 +250,7 @@ jobs:
           Write-Host "✅ Ngrok process is running (PID: $($proc.Id))"
           Write-Host "✅ Ngrok Public URL: $url"
 
-          # Locate and start JARVIS if installed
+          # Start JARVIS if installed
           $jarvisCandidates = @(
             "$env:LOCALAPPDATA\Programs\JARVIS\JARVIS.exe",
             "$env:LOCALAPPDATA\JARVIS\JARVIS.exe",
@@ -212,18 +266,22 @@ jobs:
             Write-Host "🧠 Starting JARVIS from: $jarvisExe"
             Start-Process -FilePath $jarvisExe -WorkingDirectory (Split-Path $jarvisExe)
           } else {
-            Write-Host "⚠️ JARVIS.exe path not found automatically; check if your start.bat or installer uses another executable name."
+            Write-Host "⚠️ JARVIS.exe path not found automatically."
           }
 
-          # Run optional automation script if present in repo
+          # Start Ollama & system automation monitor
+          if (Test-Path ".\ollama_automation.ps1") {
+            Write-Host "🤖 Starting ollama_automation.ps1..."
+            Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\ollama_automation.ps1" -WindowStyle Hidden
+          }
+
+          # Run custom repo automation scripts if present
           if (Test-Path ".\automation.ps1") {
-            Write-Host "🤖 Starting automation.ps1..."
+            Write-Host "⚡ Starting custom automation.ps1..."
             Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\automation.ps1" -WindowStyle Hidden
           } elseif (Test-Path ".\automation.bat") {
-            Write-Host "🤖 Starting automation.bat..."
+            Write-Host "⚡ Starting custom automation.bat..."
             Start-Process -FilePath "cmd.exe" -ArgumentList "/c", ".\automation.bat" -WindowStyle Hidden
-          } else {
-            Write-Host "ℹ️ No automation.ps1 or automation.bat found in repository; add one to run custom automation tasks automatically."
           }
 
           $escapedUrl = $url.Replace('"', '\"')

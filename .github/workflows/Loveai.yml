@@ -4,20 +4,20 @@ on:
   workflow_dispatch:
     inputs:
       increment:
-        type: string
-        description: 'ngrok token'
+        description: "ngrok token"
         required: false
-        default: ''
+        default: ""
+        type: string
       primary_model:
-        type: string
-        description: 'Primary general/assistant Ollama model'
+        description: "Primary general/assistant Ollama model"
         required: false
-        default: 'dolphin-llama3:8b'
+        default: "dolphin-llama3:8b"
+        type: string
       coder_model:
-        type: string
-        description: 'Coding Ollama model'
+        description: "Coding Ollama model"
         required: false
-        default: 'qwen2.5-coder:7b'
+        default: "qwen2.5-coder:7b"
+        type: string
 
 jobs:
   build:
@@ -37,35 +37,39 @@ jobs:
 
       - name: 🔐 Set Ngrok Authtoken
         shell: pwsh
-        run: |
-          $inputToken = '${{ github.event.inputs.increment }}'
-          $envToken = $Env:NGROK_AUTH
-          if ($inputToken) {
-            $token = $inputToken
-          } elseif ($envToken) {
-            $token = $envToken
-          } else {
-            Write-Host "❌ No ngrok token provided! Please set NGROK_AUTH secret or provide it as input."
-            exit 1
-          }
-          Write-Host "Using ngrok token: $($token.Substring(0,[Math]::Min(10,$token.Length)))***"
-          .\ngrok\ngrok.exe config add-authtoken $token
         env:
           NGROK_AUTH: ${{ secrets.TAKEN }}
+          INPUT_TOKEN: ${{ github.event.inputs.increment }}
+        run: |
+          $token = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TOKEN)) {
+            $env:INPUT_TOKEN
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:NGROK_AUTH)) {
+            $env:NGROK_AUTH
+          } else {
+            Write-Host "❌ No ngrok token provided! Set secrets.TAKEN or pass increment input."
+            exit 1
+          }
+
+          $previewLen = [Math]::Min(10, $token.Length)
+          Write-Host "Using ngrok token: $($token.Substring(0, $previewLen))***"
+          .\ngrok\ngrok.exe config add-authtoken $token
 
       - name: 🔧 Enable RDP & Configure Firewall
         run: |
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
           Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" -Name "UserAuthentication" -Value 1
           if (Test-Path "wallpaper.bat") {
-            Copy-Item wallpaper.bat D:\a\wallpaper.bat
+            Copy-Item "wallpaper.bat" "D:\a\wallpaper.bat" -Force
           }
 
       - name: 🤖 Install & Connect Ollama + Pull Models
         shell: pwsh
+        env:
+          PRIMARY_MODEL: ${{ github.event.inputs.primary_model }}
+          CODER_MODEL: ${{ github.event.inputs.coder_model }}
         run: |
-          $ErrorActionPreference = 'Stop'
+          $ErrorActionPreference = "Stop"
           $ollamaInstaller = Join-Path $PWD "OllamaSetup.exe"
           $ollamaLog = Join-Path $PWD "ollama.log"
           $ollamaErr = Join-Path $PWD "ollama-error.log"
@@ -76,7 +80,7 @@ jobs:
           Write-Host "📦 Installing Ollama silently..."
           Start-Process -FilePath $ollamaInstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 
-          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
 
           $ollamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
           if (-not $ollamaExe) {
@@ -118,10 +122,15 @@ jobs:
           }
 
           $models = @()
-          $m1 = '${{ github.event.inputs.primary_model }}'
-          $m2 = '${{ github.event.inputs.coder_model }}'
-          if ($m1) { $models += $m1 }
-          if ($m2 -and ($m2 -ne $m1)) { $models += $m2 }
+          if (-not [string]::IsNullOrWhiteSpace($env:PRIMARY_MODEL)) {
+            $models += $env:PRIMARY_MODEL.Trim()
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:CODER_MODEL)) {
+            $trimmedCoder = $env:CODER_MODEL.Trim()
+            if ($models -notcontains $trimmedCoder) {
+              $models += $trimmedCoder
+            }
+          }
 
           foreach ($model in $models) {
             Write-Host "📥 Pulling Ollama model: $model"
@@ -139,7 +148,7 @@ jobs:
       - name: 🧠 Install JARVIS v1.8.0
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
+          $ErrorActionPreference = "Stop"
           $jarvisUrl = "https://github.com/RustamovAkrom/JARVIS/releases/download/v1.8.0/JARVIS-stable-Setup.exe"
           $jarvisInstaller = Join-Path $PWD "JARVIS-stable-Setup.exe"
 
@@ -150,18 +159,18 @@ jobs:
           $proc = Start-Process -FilePath $jarvisInstaller -ArgumentList "/VERYSILENT", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru -Wait
           Write-Host "JARVIS installer exited with code: $($proc.ExitCode)"
 
-      - name: ⚙️ Create & Configure Automation System
+      - name: ⚙️ Create Automation System
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
+          $ErrorActionPreference = "Stop"
           $autoScript = Join-Path $PWD "ollama_automation.ps1"
 
           $scriptContent = @'
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = "Continue"
 $logFile = Join-Path $PSScriptRoot "automation-status.log"
 
-function Write-AutoLog($msg) {
-  $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg
+function Write-AutoLog([string]$Message) {
+  $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
   Add-Content -Path $logFile -Value $line
 }
 
@@ -186,13 +195,14 @@ while ($true) {
   Start-Sleep -Seconds 60
 }
 '@
+
           Set-Content -Path $autoScript -Value $scriptContent -Encoding UTF8
           Write-Host "✅ Created automation script: $autoScript"
 
       - name: 🚀 Start Ngrok, JARVIS & Automation
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
+          $ErrorActionPreference = "Stop"
           $ngrok = Join-Path $PWD "ngrok\ngrok.exe"
           $stdout = Join-Path $PWD "ngrok.log"
           $stderr = Join-Path $PWD "ngrok-error.log"
@@ -227,7 +237,7 @@ while ($true) {
             }
 
             try {
-              $tunnels = Invoke-RestMethod -Uri 'http://127.0.0.1:4040/api/tunnels' -ErrorAction Stop
+              $tunnels = Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels" -ErrorAction Stop
               if ($tunnels.tunnels -and $tunnels.tunnels.Count -gt 0) {
                 $url = $tunnels.tunnels[0].public_url
                 if ($url) {
@@ -250,7 +260,6 @@ while ($true) {
           Write-Host "✅ Ngrok process is running (PID: $($proc.Id))"
           Write-Host "✅ Ngrok Public URL: $url"
 
-          # Start JARVIS if installed
           $jarvisCandidates = @(
             "$env:LOCALAPPDATA\Programs\JARVIS\JARVIS.exe",
             "$env:LOCALAPPDATA\JARVIS\JARVIS.exe",
@@ -269,13 +278,11 @@ while ($true) {
             Write-Host "⚠️ JARVIS.exe path not found automatically."
           }
 
-          # Start Ollama & system automation monitor
           if (Test-Path ".\ollama_automation.ps1") {
             Write-Host "🤖 Starting ollama_automation.ps1..."
             Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\ollama_automation.ps1" -WindowStyle Hidden
           }
 
-          # Run custom repo automation scripts if present
           if (Test-Path ".\automation.ps1") {
             Write-Host "⚡ Starting custom automation.ps1..."
             Start-Process -FilePath "pwsh" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\automation.ps1" -WindowStyle Hidden
@@ -284,14 +291,12 @@ while ($true) {
             Start-Process -FilePath "cmd.exe" -ArgumentList "/c", ".\automation.bat" -WindowStyle Hidden
           }
 
-          $escapedUrl = $url.Replace('"', '\"')
-          $escapedUser = 'Admin'.Replace('"','\"')
-          $escapedPass = 'Vishnu'.Replace('"','\"')
-          $osVersion = 'Latest'
+          $rdpUser = "Admin"
+          $rdpPass = "Vishnu"
+          $osVersion = "Latest"
 
           Write-Host "⚙️ Running RDP setup..."
-          $cmd = ".\start.bat `"$escapedUrl`" `"$escapedUser`" `"$escapedPass`" `"$osVersion`""
-          cmd.exe /c $cmd
+          & ".\start.bat" $url $rdpUser $rdpPass $osVersion
           if ($LASTEXITCODE -ne 0) {
             Write-Host "❌ start.bat failed with exit code $LASTEXITCODE"
             exit $LASTEXITCODE
@@ -302,4 +307,4 @@ while ($true) {
           Write-Host ""
 
           Write-Host "🔁 Keeping runner and Ngrok tunnel alive..."
-          & .\loop.bat
+          & ".\loop.bat"
